@@ -1,0 +1,2158 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>像素冒险 - 横版闯关</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;image-rendering:pixelated;image-rendering:crisp-edges;}
+body{background:#1a1a2e;display:flex;justify-content:center;align-items:center;min-height:100vh;font-family:'Courier New',monospace;overflow:hidden;user-select:none;}
+#gameWrap{position:relative;width:960px;height:600px;border:3px solid #444;border-radius:4px;box-shadow:0 0 40px rgba(0,0,0,0.8);}
+canvas{display:block;width:960px;height:600px;background:#2d2d44;cursor:default;}
+#ui-overlay{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:10;}
+#ui-overlay>*{pointer-events:auto;}
+.hidden{display:none!important;}
+.btn{background:#3a3a5c;color:#eee;border:2px solid #555;padding:8px 20px;font-family:'Courier New',monospace;font-size:14px;cursor:pointer;image-rendering:pixelated;transition:all 0.1s;}
+.btn:hover{background:#4a4a7c;border-color:#888;transform:scale(1.05);}
+.btn:active{transform:scale(0.95);}
+.btn-primary{background:#2a6a3a;border-color:#3a9a4a;}
+.btn-primary:hover{background:#3a8a4a;border-color:#5aba6a;}
+.btn-danger{background:#6a2a2a;border-color:#9a3a3a;}
+.btn-danger:hover{background:#8a3a3a;border-color:#ba5a5a;}
+.btn-gold{background:#6a5a2a;border-color:#aa8a3a;}
+.btn-gold:hover{background:#8a7a3a;border-color:#caaa5a;}
+.notif{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,0.85);border:2px solid #888;padding:20px 30px;text-align:center;z-index:100;border-radius:4px;min-width:300px;}
+.notif h2{color:#ffd700;margin-bottom:10px;font-size:22px;}
+.notif p{color:#ccc;margin:5px 0;font-size:14px;}
+.notif .row{display:flex;gap:10px;justify-content:center;margin-top:15px;}
+</style>
+</head>
+<body>
+
+<div id="gameWrap">
+  <canvas id="gameCanvas" width="960" height="600"></canvas>
+  <div id="ui-overlay">
+    <!-- 菜单界面 -->
+    <div id="menuScreen" style="position:absolute;inset:0;background:rgba(20,20,40,0.95);display:flex;flex-direction:column;align-items:center;justify-content:center;">
+      <h1 style="color:#ffd700;font-size:48px;margin-bottom:5px;text-shadow:3px 3px 0 #8a6a00,0 0 20px rgba(255,215,0,0.3);">像素冒险</h1>
+      <p style="color:#aaa;font-size:14px;margin-bottom:30px;letter-spacing:4px;">PIXEL ADVENTURE</p>
+      <div style="display:flex;flex-direction:column;gap:12px;width:220px;">
+        <button class="btn btn-primary" id="btnStart" style="font-size:18px;padding:12px;">开始游戏</button>
+        <button class="btn btn-gold" id="btnShop" style="font-size:14px;padding:8px;">商　店</button>
+        <button class="btn" id="btnInventory" style="font-size:14px;padding:8px;">仓　库</button>
+        <button class="btn" id="btnStatus" style="font-size:14px;padding:8px;">角　色</button>
+        <button class="btn" id="btnSkills" style="font-size:14px;padding:8px;">技　能</button>
+      </div>
+      <div style="margin-top:30px;color:#666;font-size:11px;text-align:center;line-height:1.8;">
+        <p>[方向键/AD] 移动  [W/空格] 跳跃</p>
+        <p>[J] 攻击  [K] 技能  [P] 暂停</p>
+        <p>[E] 交互/拾取</p>
+      </div>
+    </div>
+
+    <!-- 章节选择 -->
+    <div id="chapterScreen" class="hidden" style="position:absolute;inset:0;background:rgba(20,20,40,0.95);display:flex;flex-direction:column;align-items:center;justify-content:center;">
+      <h2 style="color:#ffd700;margin-bottom:20px;font-size:24px;">选择章节</h2>
+      <div id="chapterList" style="display:flex;flex-direction:column;gap:15px;width:350px;"></div>
+      <button class="btn" id="btnBackChapters" style="margin-top:20px;font-size:12px;">返回</button>
+    </div>
+
+    <!-- 关卡选择 -->
+    <div id="levelScreen" class="hidden" style="position:absolute;inset:0;background:rgba(20,20,40,0.95);display:flex;flex-direction:column;align-items:center;justify-content:center;">
+      <h2 id="levelTitle" style="color:#ffd700;margin-bottom:15px;font-size:22px;"></h2>
+      <div id="levelGrid" style="display:grid;grid-template-columns:repeat(5,1fr);gap:10px;width:380px;margin-bottom:15px;"></div>
+      <button class="btn" id="btnBackLevels" style="font-size:12px;">返回</button>
+    </div>
+
+    <!-- 游戏HUD -->
+    <div id="gameHUD" class="hidden" style="position:absolute;top:5px;left:5px;right:5px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;">
+      <div style="display:flex;flex-direction:column;gap:4px;">
+        <div style="display:flex;align-items:center;gap:8px;background:rgba(0,0,0,0.6);padding:4px 10px;border-radius:3px;border:1px solid #555;pointer-events:auto;">
+          <span style="color:#ff6b6b;font-weight:bold;font-size:13px;">HP</span>
+          <div style="width:120px;height:14px;background:#333;border:1px solid #666;position:relative;">
+            <div id="hpBar" style="height:100%;background:linear-gradient(90deg,#cc3333,#ff4444);transition:width 0.2s;width:100%;"></div>
+            <span id="hpText" style="position:absolute;inset:0;text-align:center;color:#fff;font-size:10px;line-height:14px;text-shadow:1px 1px 0 #000;">100/100</span>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;background:rgba(0,0,0,0.6);padding:4px 10px;border-radius:3px;border:1px solid #555;pointer-events:auto;">
+          <span style="color:#ffd700;font-weight:bold;font-size:13px;">EXP</span>
+          <div style="width:120px;height:14px;background:#333;border:1px solid #666;position:relative;">
+            <div id="expBar" style="height:100%;background:linear-gradient(90deg,#6666cc,#8888ff);transition:width 0.2s;width:0%;"></div>
+            <span id="expText" style="position:absolute;inset:0;text-align:center;color:#fff;font-size:10px;line-height:14px;text-shadow:1px 1px 0 #000;">Lv.1</span>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;background:rgba(0,0,0,0.6);padding:3px 10px;border-radius:3px;border:1px solid #555;pointer-events:auto;">
+          <span style="color:#ffd700;font-size:12px;">🪙</span>
+          <span id="goldDisplay" style="color:#ffd700;font-size:12px;font-weight:bold;">0</span>
+          <span style="color:#888;font-size:10px;margin-left:5px;">关卡:</span>
+          <span id="levelDisplay" style="color:#aaa;font-size:10px;">1-1</span>
+        </div>
+      </div>
+      <div style="display:flex;gap:5px;pointer-events:auto;">
+        <button class="btn" id="btnPause" style="padding:3px 10px;font-size:11px;">⏸</button>
+      </div>
+    </div>
+
+    <!-- 暂停菜单 -->
+    <div id="pauseScreen" class="hidden" style="position:absolute;inset:0;background:rgba(0,0,0,0.8);display:flex;flex-direction:column;align-items:center;justify-content:center;">
+      <h2 style="color:#fff;margin-bottom:20px;">暂停</h2>
+      <div style="display:flex;flex-direction:column;gap:10px;width:200px;">
+        <button class="btn" id="btnResume" style="font-size:14px;">继续游戏</button>
+        <button class="btn" id="btnQuitLevel" style="font-size:14px;">退出关卡</button>
+      </div>
+    </div>
+
+    <!-- 商店 -->
+    <div id="shopScreen" class="hidden" style="position:absolute;inset:0;background:rgba(20,20,40,0.97);display:flex;flex-direction:column;padding:20px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:15px;">
+        <h2 style="color:#ffd700;font-size:24px;">🏪 商店</h2>
+        <span style="color:#ffd700;font-size:16px;">🪙 <span id="shopGold">0</span></span>
+      </div>
+      <div id="shopItems" style="flex:1;overflow-y:auto;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:5px;"></div>
+      <div style="display:flex;gap:10px;margin-top:10px;">
+        <button class="btn" id="btnShopClose" style="font-size:12px;">关闭商店</button>
+        <button class="btn" id="btnShopRefresh" style="font-size:12px;">刷新 (100金币)</button>
+      </div>
+    </div>
+
+    <!-- 角色与仓库 (合并) -->
+    <div id="invScreen" class="hidden" style="position:absolute;inset:0;background:rgba(20,20,40,0.97);display:flex;flex-direction:column;padding:15px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h2 style="color:#ffd700;font-size:20px;">👤 角色与仓库</h2>
+        <div style="display:flex;gap:15px;align-items:center;">
+          <span style="color:#aaa;font-size:12px;">已用: <span id="invCount">0</span>/50</span>
+          <span style="color:#ffd700;font-size:14px;">🪙 <span id="invGold">0</span></span>
+        </div>
+      </div>
+      <div style="flex:1;display:flex;gap:10px;overflow:hidden;">
+        <!-- Left: character display + stats + equipped -->
+        <div style="flex-shrink:0;width:200px;display:flex;flex-direction:column;gap:8px;overflow-y:auto;">
+          <div style="background:rgba(30,30,50,0.8);border:2px solid #555;border-radius:4px;padding:10px;text-align:center;">
+            <canvas id="charPreview" width="80" height="100" style="image-rendering:pixelated;width:80px;height:100px;background:rgba(20,20,40,0.5);border:1px solid #444;border-radius:2px;margin-bottom:6px;"></canvas>
+            <div id="statusPlayerLevel" style="color:#ffd700;font-size:14px;font-weight:bold;">Lv.1</div>
+            <div style="width:100%;height:8px;background:#333;border:1px solid #555;margin:4px 0;">
+              <div id="statusExpBar" style="height:100%;background:linear-gradient(90deg,#6666cc,#8888ff);width:0%;"></div>
+            </div>
+            <div id="statusExpText" style="color:#aaa;font-size:9px;">0 / 30</div>
+          </div>
+          <div style="background:rgba(30,30,50,0.8);border:2px solid #555;border-radius:4px;padding:8px;">
+            <div style="color:#aaa;font-size:10px;margin-bottom:4px;border-bottom:1px solid #444;padding-bottom:3px;">📊 属性</div>
+            <div id="invStatsGrid" style="display:grid;grid-template-columns:1fr 1fr;gap:2px;"></div>
+          </div>
+          <div style="background:rgba(30,30,50,0.8);border:2px solid #555;border-radius:4px;padding:8px;">
+            <div style="color:#aaa;font-size:10px;margin-bottom:4px;border-bottom:1px solid #444;padding-bottom:3px;">🎒 装备</div>
+            <div id="invEquipGrid" style="display:grid;grid-template-columns:1fr 1fr;gap:3px;"></div>
+            <div style="margin-top:4px;text-align:center;color:#666;font-size:9px;">双击装备槽卸下装备</div>
+          </div>
+        </div>
+        <!-- Right: inventory items -->
+        <div style="flex:1;display:flex;flex-direction:column;overflow:hidden;">
+          <div id="invFilterBar" style="display:flex;gap:4px;margin-bottom:6px;flex-wrap:wrap;"></div>
+          <div id="invItems" style="flex:1;overflow-y:auto;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:2px;"></div>
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;margin-top:8px;">
+        <button class="btn" id="btnInvClose" style="font-size:12px;">关闭</button>
+        <button class="btn" id="btnInvSell" style="font-size:12px;">出售选中</button>
+      </div>
+    </div>    <!-- 技能界面 -->
+    <div id="skillScreen" class="hidden" style="position:absolute;inset:0;background:rgba(20,20,40,0.97);display:flex;flex-direction:column;padding:20px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:15px;">
+        <h2 style="color:#ffd700;font-size:24px;">⚡ 技能</h2>
+      </div>
+      <div id="skillList" style="flex:1;overflow-y:auto;padding:5px;"></div>
+      <div style="display:flex;gap:10px;margin-top:10px;">
+        <button class="btn" id="btnSkillClose" style="font-size:12px;">关闭</button>
+      </div>
+    </div>
+
+    <!-- 角色状态 -->
+    <div id="statusScreen" class="hidden" style="position:absolute;inset:0;background:rgba(20,20,40,0.97);display:flex;flex-direction:column;padding:20px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:15px;">
+        <h2 style="color:#ffd700;font-size:24px;">👤 角色状态</h2>
+        <span style="color:#ffd700;font-size:14px;">🪙 <span id="statusGold">0</span></span>
+      </div>
+      <div style="flex:1;display:flex;gap:15px;padding:5px;overflow-y:auto;">
+        <div style="flex-shrink:0;width:140px;text-align:center;">
+          <div style="background:rgba(30,30,50,0.8);border:2px solid #555;border-radius:4px;padding:10px;">
+            <div id="statusCharName" style="color:#ffd700;font-size:16px;font-weight:bold;">勇者</div>
+            <div id="statusLevel" style="color:#aaa;font-size:12px;">Lv.1</div>
+            <div style="width:100%;height:8px;background:#333;border:1px solid #555;margin:5px 0;"><div id="statusExpFill" style="height:100%;background:linear-gradient(90deg,#6666cc,#8888ff);width:0%;"></div></div>
+            <div id="statusExpNum" style="color:#aaa;font-size:9px;">0 / 30</div>
+          </div>
+        </div>
+        <div style="flex:1;">
+          <div style="background:rgba(30,30,50,0.8);border:2px solid #555;border-radius:4px;padding:10px;margin-bottom:8px;">
+            <div style="color:#aaa;font-size:12px;margin-bottom:5px;border-bottom:1px solid #444;padding-bottom:3px;">📊 属性</div>
+            <div id="statusStatsGrid" style="display:grid;grid-template-columns:1fr 1fr;gap:4px;"></div>
+          </div>
+          <div style="background:rgba(30,30,50,0.8);border:2px solid #555;border-radius:4px;padding:10px;">
+            <div style="color:#aaa;font-size:12px;margin-bottom:5px;border-bottom:1px solid #444;padding-bottom:3px;">🎒 装备</div>
+            <div id="statusEquipGrid" style="display:grid;grid-template-columns:1fr 1fr;gap:4px;"></div>
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;margin-top:10px;">
+        <button class="btn" id="btnStatusClose" style="font-size:12px;">关闭</button>
+      </div>
+    </div>
+
+    <!-- 装备栏 (游戏内) -->
+    <div id="equipBar" class="hidden" style="position:absolute;bottom:5px;left:50%;transform:translateX(-50%);display:flex;gap:4px;background:rgba(0,0,0,0.7);padding:5px 10px;border-radius:4px;border:1px solid #555;">
+      <div class="equip-slot" data-slot="weapon" style="width:40px;height:40px;background:#2a2a3a;border:2px solid #555;border-radius:3px;text-align:center;line-height:36px;font-size:18px;cursor:pointer;position:relative;" title="武器"></div>
+      <div class="equip-slot" data-slot="armor" style="width:40px;height:40px;background:#2a2a3a;border:2px solid #555;border-radius:3px;text-align:center;line-height:36px;font-size:18px;cursor:pointer;position:relative;" title="护甲"></div>
+      <div class="equip-slot" data-slot="helmet" style="width:40px;height:40px;background:#2a2a3a;border:2px solid #555;border-radius:3px;text-align:center;line-height:36px;font-size:18px;cursor:pointer;position:relative;" title="头盔"></div>
+      <div class="equip-slot" data-slot="accessory" style="width:40px;height:40px;background:#2a2a3a;border:2px solid #555;border-radius:3px;text-align:center;line-height:36px;font-size:18px;cursor:pointer;position:relative;" title="饰品"></div>
+      <div style="width:10px;"></div>
+      <div class="equip-slot skill-slot" data-slot="skill" style="width:40px;height:40px;background:#2a2a2a;border:2px solid #664;border-radius:3px;text-align:center;line-height:36px;font-size:16px;cursor:pointer;position:relative;border-color:#886;" title="技能槽"></div>
+    </div>
+
+    <!-- 关卡完成 -->
+    <div id="levelComplete" class="hidden" style="position:absolute;inset:0;background:rgba(0,0,0,0.85);display:flex;flex-direction:column;align-items:center;justify-content:center;">
+      <h2 style="color:#ffd700;font-size:28px;margin-bottom:8px;">🎉 通关!</h2>
+      <div id="lootDisplay" style="color:#ccc;font-size:13px;margin-bottom:15px;text-align:center;line-height:1.8;"></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;max-width:400px;">
+        <button class="btn btn-primary" id="btnNextLevel" style="font-size:13px;padding:8px 16px;">下一关</button>
+        <button class="btn" id="btnLootBackLevels" style="font-size:13px;padding:8px 16px;">章节选关</button>
+        <button class="btn" id="btnLootInventory" style="font-size:13px;padding:8px 16px;">查看仓库</button>
+        <button class="btn" id="btnLootBack" style="font-size:13px;padding:8px 16px;">返回菜单</button>
+      </div>
+    </div>
+
+    <!-- 游戏结束 -->
+    <div id="gameOverScreen" class="hidden" style="position:absolute;inset:0;background:rgba(0,0,0,0.9);display:flex;flex-direction:column;align-items:center;justify-content:center;">
+      <h2 style="color:#ff4444;font-size:28px;margin-bottom:10px;">💀 阵亡</h2>
+      <p style="color:#aaa;margin-bottom:20px;">再接再厉!</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;">
+        <button class="btn btn-primary" id="btnRetry" style="font-size:13px;">重新挑战</button>
+        <button class="btn" id="btnGameOverLevels" style="font-size:13px;">章节选关</button>
+        <button class="btn" id="btnGameOverBack" style="font-size:13px;">返回菜单</button>
+      </div>
+    </div>
+
+    <!-- 浮动消息 -->
+    <div id="floatMsg" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#ffd700;font-size:20px;font-weight:bold;pointer-events:none;text-shadow:2px 2px 0 #000;opacity:0;transition:opacity 0.3s;"></div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+//  像素冒险 - 完整游戏
+// ============================================================
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const W = 960, H = 600;
+const TILE = 48;
+const COLORS = {
+  white:'#ddd', common:'#aaaaaa', uncommon:'#44cc44', rare:'#4488ff',
+  epic:'#cc44ff', legendary:'#ff8800', boss:'#ff4444',
+  hp:'#ff4444', hpBg:'#442222', exp:'#8888ff', gold:'#ffd700',
+  bg:'#2d2d44', ground:'#5a4a3a', grass:'#4a8a3a', dark:'#3a3a5c',
+  light:'#6a6a8c', text:'#eee', textDim:'#888'
+};
+const QUALITIES = [
+  {name:'普通', color:COLORS.common, tier:0},
+  {name:'优秀', color:COLORS.uncommon, tier:1},
+  {name:'稀有', color:COLORS.rare, tier:2},
+  {name:'史诗', color:COLORS.epic, tier:3},
+  {name:'传说', color:COLORS.legendary, tier:4}
+];
+const SLOT_NAMES = {weapon:'武器',armor:'护甲',helmet:'头盔',accessory:'饰品'};
+const SLOT_ICONS = {weapon:'🗡️',armor:'🛡️',helmet:'⛑️',accessory:'💍'};
+
+// ===================== 游戏状态 =====================
+const G = {
+  screen:'menu', // menu|chapter|level|playing|paused|shop|inv|skills|complete|gameover
+  chapter:0, level:0,
+  gold:200, player:{},
+  equipped:{weapon:null,armor:null,helmet:null,accessory:null},
+  inventory:[], skills:[], activeSkill:null,
+  shopItems:[],
+  levelProgress:{}, // 'chapter-level':true
+  totalLevelsPlayed:0,
+  screenShake:0, screenShakeIntensity:0,
+  playerData:{level:1, exp:0, maxExp:30, atk:8, def:3, spd:3, maxHp:100},
+
+  // Level state
+  entities:[], platforms:[], enemies:[], projectiles:[],
+  particles:[], lootItems:[], interactables:[],
+  camera:{x:0},
+  levelW:0,
+  gameTime:0,
+  paused:false,
+  bossDefeated:false,
+  //
+  enemiesKilled:0, totalGoldEarned:0, totalExpEarned:0,
+  chestsOpened:0,
+};
+
+// ===================== Sprite Data =====================
+const SPR = {
+  player_idle: [
+    '..xx..','..xx..','.xxxx.','.xxxx.','xx..xx','xx..xx',
+    'xxxxxx','xxxxxx','.xxxx.','.xxxx.','..xx..','.xxxx.',
+    '.xxxx.','xx..xx','xx..xx','.xxxx.'
+  ],
+  player_walk1: [
+    '..xx..','..xx..','.xxxx.','.xxxx.','xx..xx','xx..xx',
+    'xxxxxx','xxxxxx','.xxxx.','.xxxx.','..xx..','xxxxx.',
+    '..xx..','.xx...','xx..xx','.xxxx.'
+  ],
+  player_walk2: [
+    '..xx..','..xx..','.xxxx.','.xxxx.','xx..xx','xx..xx',
+    'xxxxxx','xxxxxx','.xxxx.','.xxxx.','..xx..','.xxxxx',
+    '..xx..','...xx.','xx..xx','.xxxx.'
+  ],
+  player_attack: [
+    '..xx..','..xx..','.xxxxx','xxxxx.','xx..xx','xx..xx',
+    'xxxxx.','xxxxx.','.xxxx.','.xxxxx','..xxxx','..xxxx',
+    '.xxxx.','xx..xx','xx..xx','.xxxx.'
+  ],
+  slime: [
+    '.xx.','xxxx','xxxx','.xx.'
+  ],
+  bat: [
+    'x..x','.xx.','.xx.','x..x'
+  ],
+  skeleton: [
+    '..xx..','..xx..','.xxxx.','xxxxxx','xx..xx','xx..xx',
+    'xxxxxx','.xxxx.','..xx..','..xx..','.xxxx.','.xxxx.'
+  ],
+  golem: [
+    '.xxxx.','xxxxxx','xxxxxx','xx..xx','xx..xx','xxxxxx',
+    '.xxxx.','.xxxx.','.xxxx.','xxxxxx'
+  ],
+  bossFire: [
+    '..xxxx..','.xxxxxx.','xxxxxxxx','xxxx.xxx','xxx..xxx',
+    'xxxxxxxx','.xxxxxx.','..xxxx..'
+  ],
+  bossShadow: [
+    '.xxxx.','xxxxxx','xxx.xx','xx..xx','xxxxxx','xxxxxx',
+    '.xxxx.','.xxxx.'
+  ],
+  chest: [
+    '.xxxx.','xxxxxx','xx..xx','xxxxxx','xxxxxx','.xxxx.'
+  ],
+  item_star: [
+    '..x..','.xxx.','xxxxx','.xxx.','..x..'
+  ]
+};
+
+// ===================== 装备生成 =====================
+const WEAPON_NAMES = ['木剑','铁剑','钢刀','银刃','冰霜剑','火焰刀','雷霆戟','暗影刃','龙牙剑','星辰剑'];
+const ARMOR_NAMES = ['布甲','皮甲','铁甲','钢甲','锁子甲','冰霜甲','火焰甲','暗影甲','龙鳞甲','星辰甲'];
+const HELMET_NAMES = ['布帽','皮帽','铁盔','钢盔','头盔','冰霜冠','火焰冠','暗影面罩','龙首盔','星辰冠'];
+const ACC_NAMES = ['木戒指','银戒指','金戒指','宝石戒','法力石','守护徽章','力量护符','暗影吊坠','龙之泪','星辰碎片'];
+
+function generateItem(slot, qualityTier, isChest=false){
+  const q = qualityTier!==undefined?qualityTier:Math.random()<0.5?0:Math.random()<0.5?1:Math.random()<0.5?2:Math.random()<0.7?3:4;
+  const quality = QUALITIES[Math.min(q,4)];
+  const pool = slot==='weapon'?WEAPON_NAMES:slot==='armor'?ARMOR_NAMES:slot==='helmet'?HELMET_NAMES:ACC_NAMES;
+  const name = pool[Math.floor(Math.random()*pool.length)];
+  let atk=0,def=0,hp=0,spd=0;
+  const base = (quality.tier+1)*2;
+  switch(slot){
+    case 'weapon': atk=base+Math.floor(Math.random()*base); break;
+    case 'armor': def=base+Math.floor(Math.random()*base); hp=Math.floor(base/2); break;
+    case 'helmet': def=Math.floor(base*0.7); hp=base+Math.floor(Math.random()*base); break;
+    case 'accessory': atk=Math.floor(base*0.3); def=Math.floor(base*0.3); spd=Math.floor(Math.random()*3); break;
+  }
+  const prefix = quality.tier>=3?'传说':quality.tier>=2?'稀有':quality.tier>=1?'优秀':'';
+  const bonus = isChest?` (宝箱)`:'';
+  return {
+    id:Math.random().toString(36).slice(2,8),
+    slot, name:prefix?`${prefix}${name}${bonus}`:`${name}${bonus}`,
+    quality:quality.tier, qualityName:quality.name, qualityColor:quality.color,
+    atk,def,hp,spd, value:(quality.tier+1)*(5+Math.floor(Math.random()*10)),
+    isChest:!!isChest, icon:SLOT_ICONS[slot]
+  };
+}
+
+function randomLootItem(guaranteed=false){
+  const r = Math.random();
+  if(r<0.7||guaranteed) return {type:'gold',amount:5+Math.floor(Math.random()*15)};
+  if(r<0.9) return {type:'exp',amount:10+Math.floor(Math.random()*20)};
+  return {type:'chest',amount:0};
+}
+
+// ===================== 关卡生成 =====================
+function generateLevel(chapter, level){
+  const ch = chapter, lv = level;
+  const difficulty = (ch-1)*10 + lv;
+  const worldLen = 2400 + difficulty * 150;
+  const tileCols = Math.ceil(worldLen / TILE);
+  const groundY = 540;
+
+  let platforms = [];
+  const enemies = [];
+  const lootItems = [];
+  const interactables = [];
+
+  // ground - continuous
+  for(let i=0;i<tileCols+4;i++){
+    platforms.push({x:(i-2)*TILE,y:groundY,w:TILE,h:TILE,type:'ground'});
+  }
+
+  // left wall
+  for(let i=0;i<10;i++){
+    platforms.push({x:-96,y:groundY-i*TILE,w:TILE,h:TILE,type:'wall'});
+  }
+  // right wall
+  for(let i=0;i<10;i++){
+    platforms.push({x:worldLen+48,y:groundY-i*TILE,w:TILE,h:TILE,type:'wall'});
+  }
+  // ceiling
+  for(let i=0;i<tileCols+4;i++){
+    platforms.push({x:(i-2)*TILE,y:-TILE*2,w:TILE,h:TILE,type:'ceiling'});
+  }
+
+  // platform layers - structured steps at fixed heights
+  const stepHeights = [groundY-120, groundY-200, groundY-280, groundY-160];
+  for(let s=0;s<stepHeights.length;s++){
+    const sx = 400 + s*500 + Math.random()*100;
+    const sw = (3+Math.floor(Math.random()*2))*TILE;
+    for(let j=0;j<Math.ceil(sw/TILE);j++){
+      platforms.push({x:sx+j*TILE,y:stepHeights[s],w:TILE,h:TILE,type:'platform'});
+    }
+  }
+
+
+  // enemies - fewer, spread out
+  const isBoss = lv===10;
+  const numNormal = isBoss?2+Math.floor(difficulty/4):3+Math.floor(difficulty/3);
+  for(let i=0;i<numNormal;i++){
+    const ex = 200+i*(worldLen-400)/numNormal + Math.random()*60;
+    const type = i%3===0?'bat':i%3===1?'skeleton':'slime';
+    const e = createEnemy(type, ex, groundY-TILE-8, difficulty);
+    enemies.push(e);
+  }
+
+  // elites - one guaranteed every 3 levels
+  if(lv%3===0){
+    const ex = 400+Math.random()*(worldLen-800);
+    const e = createEnemy('golem', ex, groundY-TILE-12, difficulty+3);
+    e.isElite = true;
+    e.maxHp *= 2.5; e.hp = e.maxHp;
+    e.atk *= 1.8;
+    e.score *= 3;
+    enemies.push(e);
+  }
+
+  // boss
+  if(isBoss){
+    const boss = createEnemy(ch===1?'bossFire':'bossShadow', worldLen-600, groundY-TILE-16, difficulty+10);
+    boss.isBoss = true;
+    boss.maxHp *= 5; boss.hp = boss.maxHp;
+    boss.atk *= 3;
+    boss.score *= 10;
+    enemies.push(boss);
+  }
+
+  // loot drops - on ground level
+  for(let i=0;i<3+Math.floor(difficulty/4);i++){
+    const lx = 200+Math.random()*(worldLen-500);
+    lootItems.push({x:lx,y:groundY-30, collected:false, ...randomLootItem()});
+  }
+
+  // end flag
+  interactables.push({x:worldLen-80,y:groundY-TILE-16,w:32,h:48,type:'flag'});
+
+  return {
+    width:worldLen, tileCols, groundY,
+    platforms, enemies, lootItems, interactables,
+    spawnX:100, spawnY:groundY-TILE-8
+  };
+}
+
+function createEnemy(type, x, y, difficulty){
+  const base = {
+    slime:{hp:15,atk:3,speed:0.8,score:5,w:32,h:24},
+    bat:{hp:8,atk:2,speed:1.5,score:4,w:28,h:28},
+    skeleton:{hp:20,atk:5,speed:0.6,score:8,w:32,h:36},
+    golem:{hp:50,atk:10,speed:0.4,score:20,w:40,h:40},
+    bossFire:{hp:200,atk:20,speed:0.7,score:100,w:48,h:40},
+    bossShadow:{hp:250,atk:25,speed:0.8,score:120,w:40,h:40}
+  }[type]||{hp:10,atk:2,speed:1,score:3,w:32,h:32};
+
+  const mult = 1+difficulty*0.08;
+  return {
+    type, x, y, w:base.w, h:base.h,
+    maxHp:Math.floor(base.hp*mult), hp:Math.floor(base.hp*mult),
+    atk:Math.floor(base.atk*mult), speed:base.speed,
+    score:Math.floor(base.score*mult),
+    isElite:false, isBoss:false,
+    vx:0, vy:0,
+    dir:-1,
+    state:'idle', // idle|walk|attack|hurt|die
+    stateTimer:0,
+    attackCooldown:0,
+    invincible:0,
+    patrolStart:x-80, patrolEnd:x+80,
+    targetX:x,
+    facing:-1
+  };
+}
+
+// ===================== 玩家系统 =====================
+function initPlayer(){
+  const pd = G.playerData;
+  return {
+    x:100, y:500, w:28, h:40,
+    vx:0,vy:0,
+    maxHp:pd.maxHp, hp:pd.maxHp,
+    atk:pd.atk, def:pd.def, spd:pd.spd,
+    level:pd.level, exp:pd.exp, maxExp:pd.maxExp,
+    onGround:false,
+    facing:1,
+    state:'idle', // idle|walk|attack|skill|hurt|jump
+    stateTimer:0,
+    animFrame:0,animTimer:0,
+    attackCooldown:0,
+    invincible:0,
+    jumpCount:0,maxJumps:2,
+    combo:0,comboTimer:0,
+    skillCooldown:0
+  };
+}
+
+function getPlayerStats(){
+  const p = G.player;
+  let atk=p.atk, def=p.def, spd=p.spd, hp=p.maxHp;
+  for(const slot of ['weapon','armor','helmet','accessory']){
+    const item = G.equipped[slot];
+    if(item){
+      atk+=item.atk||0; def+=item.def||0; spd+=item.spd||0; hp+=item.hp||0;
+    }
+  }
+  return {atk,def,spd,hp};
+}
+
+// ===================== 技能系统 =====================
+const SKILL_DATA = {
+  fireball:{name:'火球术',desc:'发射火球击中敌人',icon:'🔥',dmg:25,cooldown:3000,boss:'bossFire'},
+  shadowStrike:{name:'暗影突袭',desc:'瞬移暗影斩击',icon:'🌑',dmg:35,cooldown:4000,boss:'bossShadow'},
+  heal:{name:'治愈术',desc:'恢复20%生命值',icon:'💚',dmg:-20,cooldown:5000,boss:null,unlock:true},
+  thunder:{name:'雷击',desc:'召唤雷电AOE',icon:'⚡',dmg:20,cooldown:3500,boss:null,unlock:false}
+};
+
+function learnSkill(skillId){
+  if(!G.skills.includes(skillId)) G.skills.push(skillId);
+  if(!G.activeSkill) G.activeSkill = skillId;
+}
+
+function addExp(amount){
+  const p = G.player;
+  if(!p || p.exp === undefined || p.exp === null){ return; }
+  p.exp += amount;
+  while(p.exp >= p.maxExp){
+    p.exp -= p.maxExp;
+    p.level++;
+    p.maxExp = Math.floor(p.maxExp * 1.3);
+    p.maxHp += 10;
+    p.hp = Math.min(p.hp+20, p.maxHp);
+    p.atk += 2;
+    p.def += 1;
+    showFloatMsg(`🎉 升级! Lv.${p.level}`);
+  }
+  // sync to persistent
+  G.playerData.level = p.level;
+  G.playerData.exp = p.exp;
+  G.playerData.maxExp = p.maxExp;
+  G.playerData.maxHp = p.maxHp;
+  G.playerData.atk = p.atk;
+  G.playerData.def = p.def;
+  G.playerData.spd = p.spd;
+}
+
+// ===================== 浮动消息 =====================
+let floatMsgTimer=0;
+function showFloatMsg(msg){
+  const el = document.getElementById('floatMsg');
+  el.textContent = msg;
+  el.style.opacity='1';
+  floatMsgTimer=90;
+}
+
+// ===================== 战斗系统 =====================
+function playerAttack(){
+  const p = G.player;
+  if(p.attackCooldown>0 || p.state==='hurt') return;
+  p.state='attack';
+  p.stateTimer=12;
+  p.attackCooldown=18;
+  p.comboTimer=25;
+  p.combo=(p.combo+1)%5;
+
+  const stats = getPlayerStats();
+  // wider attack range - 70px
+  const atkBox = p.facing>0
+    ?{x:p.x+p.w-8,y:p.y-8,w:70,h:p.h+16}
+    :{x:p.x-62,y:p.y-8,w:70,h:p.h+16};
+
+  // spawn slash visual
+  G.particles.push({
+    x:p.facing>0?p.x+p.w+20:p.x-20, y:p.y+p.h/2-10,
+    vx:0, vy:0, life:8, maxLife:8, size:40,
+    color:'#ffdd88', isSlash:true
+  });
+
+  // smaller preview slash arc
+  for(let i=0;i<5;i++){
+    G.particles.push({
+      x:p.facing>0?p.x+p.w+10:p.x-10, y:p.y+p.h/4+Math.random()*p.h/2,
+      vx:(Math.random()-0.5)*2, vy:(Math.random()-0.5)*2-1,
+      life:6+Math.random()*4, maxLife:10, size:4+Math.random()*6,
+      color:['#fff','#ffe0aa','#ffcc66'][Math.floor(Math.random()*3)]
+    });
+  }
+
+  let hitSomething = false;
+  for(const e of G.entities){
+    if(e.hp<=0||e.invincible>0) continue;
+    if(rectCollide(atkBox,{x:e.x,y:e.y,w:e.w,h:e.h})){
+      hitSomething = true;
+      const dmg = Math.max(1, stats.atk + Math.floor(Math.random()*6) - Math.floor(e.atk*0.15));
+      damageEnemy(e,dmg,p.facing>0?1:-1);
+      spawnHitParticles(e.x+e.w/2,e.y+e.h/2,'#ffaa44');
+      // screen shake on hit
+      G.screenShake=6;
+      G.screenShakeIntensity=4;
+    }
+  }
+  if(!hitSomething){
+    // whiff
+    G.particles.push({
+      x:p.facing>0?p.x+p.w+15:p.x-15, y:p.y+p.h/2-5,
+      vx:0, vy:0, life:5, maxLife:5, size:20,
+      color:'rgba(255,255,255,0.3)', isSlash:true
+    });
+  }
+}
+
+function useSkill(){
+  const p = G.player;
+  if(p.skillCooldown>0||p.state==='hurt') return;
+  const skillId = G.activeSkill;
+  if(!skillId) return;
+  const sk = SKILL_DATA[skillId];
+  if(!sk) return;
+  p.skillCooldown = Math.floor(sk.cooldown * 60 / 1000);
+  p.state='skill';
+  p.stateTimer=20;
+
+  if(skillId==='heal'){
+    const stats = getPlayerStats();
+    const healAmt = Math.floor(stats.hp*0.2);
+    p.hp = Math.min(p.hp+healAmt, p.maxHp);
+    spawnHitParticles(p.x+p.w/2,p.y-10,'#44ff44');
+    showFloatMsg(`💚 +${healAmt} HP`);
+    return;
+  }
+
+  // projectile skills
+  const proj = {
+    x:p.facing>0?p.x+p.w:p.x-16, y:p.y+p.h/2-8,
+    w:16,h:16,
+    vx:p.facing*6, vy:0,
+    dmg:sk.dmg, life:120,
+    owner:'player',
+    skillId:skillId,
+    trail:[]
+  };
+  G.projectiles.push(proj);
+}
+
+function damageEnemy(e,dmg,knockX){
+  e.hp -= dmg;
+  e.invincible = 10;
+  e.vy = -5;
+  e.vx = knockX*5;
+  if(e.hp<=0){
+    e.state='die';
+    e.stateTimer=30;
+    onEnemyKilled(e);
+  } else {
+    e.state='hurt';
+    e.stateTimer=10;
+  }
+}
+
+function damagePlayer(dmg){
+  const p = G.player;
+  if(p.invincible>0) return;
+  const stats = getPlayerStats();
+  const actualDmg = Math.max(1, dmg - stats.def);
+  p.hp -= actualDmg;
+  p.invincible = 25;
+  p.state='hurt';
+  p.stateTimer=8;
+  p.vy = -7;
+  p.vx = -p.facing*5;
+  spawnHitParticles(p.x+p.w/2,p.y+p.h/2,'#ff4444');
+  G.screenShake=8;
+  G.screenShakeIntensity=5;
+  if(p.hp<=0) onPlayerDeath();
+}
+
+function onEnemyKilled(e){
+  G.enemiesKilled++;
+  const diff = (G.chapter-1)*10+G.level;
+
+  // gold reward
+  const goldMult = e.isBoss?5:e.isElite?3:1;
+  const goldAmt = Math.floor((3+diff*0.5+Math.random()*5)*goldMult);
+  G.gold += goldAmt;
+  G.totalGoldEarned += goldAmt;
+  showFloatMsg(`🪙 +${goldAmt}金币`);
+
+  // exp reward
+  const expAmt = Math.floor((5+diff+Math.random()*8)*goldMult);
+  addExp(expAmt);
+
+  // chest chance
+  const chestChance = e.isBoss?0.8:e.isElite?0.3:0.05;
+  if(Math.random()<chestChance){
+    openChest(e.x+e.w/2, e.y);
+  }
+
+  // regular item drop
+  if(!e.isBoss && Math.random()<0.15){
+    const slot = ['weapon','armor','helmet','accessory'][Math.floor(Math.random()*4)];
+    const q = Math.random()<0.1?4:Math.random()<0.2?3:Math.random()<0.3?2:Math.random()<0.5?1:0;
+    const item = generateItem(slot, q);
+    addToInventory(item);
+    showFloatMsg(`📦 获得: ${item.name}`);
+  }
+
+  // boss skill
+  if(e.isBoss){
+    G.bossDefeated = true;
+    const skillMap = {bossFire:'fireball', bossShadow:'shadowStrike'};
+    const sk = skillMap[e.type];
+    if(sk && !G.skills.includes(sk)){
+      learnSkill(sk);
+      showFloatMsg(`⚡ 习得技能: ${SKILL_DATA[sk].name}!`);
+    }
+  }
+
+  // spawn coins visual
+  for(let i=0;i<Math.min(goldAmt,8);i++){
+    setTimeout(()=>{
+      spawnCoinParticle(e.x+e.w/2+Math.random()*20-10, e.y+Math.random()*20);
+    },i*50);
+  }
+}
+
+function openChest(x,y){
+  G.chestsOpened++;
+  const slot = ['weapon','armor','helmet','accessory'][Math.floor(Math.random()*4)];
+  const q = Math.random()<0.15?4:Math.random()<0.3?3:Math.random()<0.4?2:1;
+  const item = generateItem(slot, q, true);
+  addToInventory(item);
+  showFloatMsg(`🎁 宝箱! 获得 ${item.qualityName} ${item.name}!`);
+  spawnHitParticles(x,y,COLORS.legendary);
+}
+
+function onPlayerDeath(){
+  showFloatMsg('💀 阵亡!');
+  setTimeout(()=>{
+    G.screen='gameover';
+    hideAllScreens();
+    document.getElementById('gameOverScreen').classList.remove('hidden');
+    updateUI();
+  },1000);
+}
+
+function spawnHitParticles(x,y,color){
+  for(let i=0;i<14;i++){
+    const angle = Math.random()*Math.PI*2;
+    const speed = 1+Math.random()*5;
+    G.particles.push({
+      x,y,color,
+      vx:Math.cos(angle)*speed,
+      vy:Math.sin(angle)*speed-2,
+      life:15+Math.random()*20,
+      maxLife:35, size:2+Math.random()*4
+    });
+  }
+  // spark burst
+  for(let i=0;i<4;i++){
+    G.particles.push({
+      x,y,color:'#fff',
+      vx:(Math.random()-0.5)*8,
+      vy:(Math.random()-0.5)*8,
+      life:5+Math.random()*5,
+      maxLife:10, size:1+Math.random()*2
+    });
+  }
+}
+
+function spawnCoinParticle(x,y){
+  G.particles.push({
+    x,y,color:'#ffd700',
+    vx:(Math.random()-0.5)*3,
+    vy:-Math.random()*5-3,
+    life:30, maxLife:30, size:3,
+    text:'🪙'
+  });
+}
+
+// ===================== 碰撞检测 =====================
+function rectCollide(a,b){
+  return a.x<b.x+b.w && a.x+a.w>b.x && a.y<b.y+b.h && a.y+a.h>b.y;
+}
+
+function overlap(a,b){
+  return Math.max(0, Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x)) *
+    Math.max(0, Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y));
+}
+
+// ===================== 库存系统 =====================
+function addToInventory(item){
+  if(G.inventory.length>=50) {
+    showFloatMsg('❌ 仓库已满!');
+    return false;
+  }
+  G.inventory.push(item);
+  return true;
+}
+
+// ===================== UI更新 =====================
+function updateUI(){
+  const p = G.player;
+  const stats = getPlayerStats();
+
+  // HUD
+  const hpPct = p.maxHp>0?p.hp/p.maxHp*100:0;
+  document.getElementById('hpBar').style.width = Math.max(0,hpPct)+'%';
+  document.getElementById('hpText').textContent = Math.floor(Math.max(0,p.hp))+'/'+p.maxHp
+  const expPct = p.maxExp>0?p.exp/p.maxExp*100:0;
+  document.getElementById('expBar').style.width = Math.max(0,expPct)+'%';
+  document.getElementById('expText').textContent = `Lv.${p.level}`;
+  document.getElementById('goldDisplay').textContent = G.gold;
+  document.getElementById('levelDisplay').textContent = `${G.chapter}-${G.level}`;
+
+  // shop
+  document.getElementById('shopGold').textContent = G.gold;
+
+  // inventory count
+  document.getElementById('invCount').textContent = G.inventory.length;
+
+  // equipment slots
+  for(const slot of ['weapon','armor','helmet','accessory']){
+    const el = document.querySelector(`.equip-slot[data-slot="${slot}"]`);
+    const item = G.equipped[slot];
+    if(item){
+      el.textContent = item.icon;
+      el.style.borderColor = item.qualityColor;
+      el.style.background = item.qualityColor+'22';
+      el.title = `${item.qualityName} ${item.name}\nATK+${item.atk||0} DEF+${item.def||0} HP+${item.hp||0}`;
+    } else {
+      el.textContent = SLOT_ICONS[slot];
+      el.style.borderColor = '#555';
+      el.style.background = '#2a2a3a';
+      el.title = SLOT_NAMES[slot]+' (空)';
+    }
+  }
+
+  // skill slot
+  const skillEl = document.querySelector('.skill-slot');
+  const sk = G.activeSkill?SKILL_DATA[G.activeSkill]:null;
+  if(sk){
+    skillEl.textContent = sk.icon;
+    skillEl.title = `${sk.name}: ${sk.desc} (冷却${sk.cooldown/1000}s)`;
+    skillEl.style.borderColor = '#cc44ff';
+  } else {
+    skillEl.textContent = '◇';
+    skillEl.title = '技能槽 (空)';
+    skillEl.style.borderColor = '#886';
+  }
+}
+
+// ===================== 绘制函数 (像素风格) =====================
+function drawPixelSprite(spriteData, x, y, w, h, color='#eee', bgColor=null){
+  const rows = spriteData.length;
+  const cols = spriteData[0]?spriteData[0].length:1;
+  const cellW = w/cols, cellH = h/rows;
+  for(let r=0;r<rows;r++){
+    for(let c=0;c<cols;c++){
+      const ch = spriteData[r][c];
+      if(ch==='x'){
+        ctx.fillStyle = color;
+        ctx.fillRect(Math.floor(x+c*cellW), Math.floor(y+r*cellH), Math.ceil(cellW), Math.ceil(cellH));
+      } else if(bgColor && ch==='.'){
+        ctx.fillStyle = bgColor;
+        ctx.fillRect(Math.floor(x+c*cellW), Math.floor(y+r*cellH), Math.ceil(cellW), Math.ceil(cellH));
+      }
+    }
+  }
+}
+
+function drawEnemy(e){
+  if(e.hp<=0 && e.state==='die' && e.stateTimer%4<2) return;
+  const spr = SPR[e.type]||SPR.slime;
+  const colors = {
+    slime:{body:'#44cc44',eye:'#fff'},
+    bat:{body:'#8844aa',eye:'#f44'},
+    skeleton:{body:'#ccccee',eye:'#f44'},
+    golem:{body:'#8a7a5a',eye:'#f88'},
+    bossFire:{body:'#ff6622',eye:'#ff0'},
+    bossShadow:{body:'#5544aa',eye:'#f44'}
+  };
+  const c = colors[e.type]||{body:'#888',eye:'#fff'};
+
+  ctx.save();
+  if(e.invincible>0 && e.invincible%4<2) ctx.globalAlpha=0.5;
+  if(e.facing<0){ ctx.translate(e.x+e.w,0); ctx.scale(-1,1); ctx.translate(-e.x,0); }
+
+  // body
+  drawPixelSprite(spr, e.x, e.y, e.w, e.h, c.body);
+
+  // eyes
+  const eyeSize = Math.max(2, e.w*0.15);
+  ctx.fillStyle = c.eye;
+  ctx.fillRect(e.x+e.w*0.25, e.y+e.h*0.25, eyeSize, eyeSize);
+  ctx.fillRect(e.x+e.w*0.6, e.y+e.h*0.25, eyeSize, eyeSize);
+
+  // elite glow
+  if(e.isElite){
+    ctx.strokeStyle = COLORS.epic;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(e.x-1,e.y-1,e.w+2,e.h+2);
+  }
+
+  // boss glow
+  if(e.isBoss){
+    ctx.strokeStyle = COLORS.legendary;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(e.x-2,e.y-2,e.w+4,e.h+4);
+    ctx.shadowColor = COLORS.legendary;
+    ctx.shadowBlur = 10;
+    ctx.strokeRect(e.x-2,e.y-2,e.w+4,e.h+4);
+    ctx.shadowBlur = 0;
+  }
+
+  // hp bar
+  if(e.hp<e.maxHp){
+    const bw = e.w;
+    ctx.fillStyle = '#333';
+    ctx.fillRect(e.x, e.y-8, bw, 5);
+    ctx.fillStyle = e.isBoss?'#ff4444':e.isElite?'#cc44ff':'#44cc44';
+    ctx.fillRect(e.x, e.y-8, bw*(e.hp/e.maxHp), 5);
+  }
+  ctx.restore();
+}
+
+function drawPlayer(p){
+  ctx.save();
+  if(p.facing<0){ ctx.translate(p.x+p.w,0); ctx.scale(-1,1); ctx.translate(-p.x,0); }
+  if(p.invincible>0 && p.invincible%4<2) ctx.globalAlpha=0.6;
+
+  const spr = p.state==='attack'?SPR.player_attack:
+    (p.state==='walk'&&p.animFrame%2===0)?SPR.player_walk1:
+    (p.state==='walk')?SPR.player_walk2:SPR.player_idle;
+
+  // body color based on equipped
+  let bodyColor = '#66aadd';
+  if(G.equipped.armor) bodyColor = '#88bbee';
+  if(G.equipped.armor && G.equipped.armor.quality>=3) bodyColor = '#cc88ff';
+
+  drawPixelSprite(spr, p.x, p.y, p.w, p.h, bodyColor);
+
+  // equipment indicators
+  if(G.equipped.weapon){
+    ctx.fillStyle = G.equipped.weapon.qualityColor;
+    ctx.fillRect(p.x+p.w-2, p.y+8, 4, 12);
+  }
+  if(G.equipped.helmet){
+    ctx.fillStyle = G.equipped.helmet.qualityColor;
+    ctx.fillRect(p.x+2, p.y-2, p.w-4, 4);
+  }
+
+  ctx.restore();
+}
+
+// ===================== 游戏更新 =====================
+function updateGame(){
+  if(G.screen!=='playing'||G.paused) return;
+  const p = G.player;
+  G.gameTime++;
+
+  // Timers
+  if(p.attackCooldown>0) p.attackCooldown--;
+  if(p.skillCooldown>0) p.skillCooldown--;
+  if(p.invincible>0) p.invincible--;
+  if(p.stateTimer>0) p.stateTimer--; else if(p.state!=='idle') p.state='idle';
+  if(p.comboTimer>0) p.comboTimer--; else p.combo=0;
+  if(floatMsgTimer>0) floatMsgTimer--;
+  document.getElementById('floatMsg').style.opacity = floatMsgTimer>0?'1':'0';
+
+  // input
+  let moveX = 0;
+  if(keys['ArrowLeft']||keys['KeyA']) moveX = -1;
+  if(keys['ArrowRight']||keys['KeyD']) moveX = 1;
+  if(jumpJustPressed){ tryJump(); jumpJustPressed=false; }
+  if(attackJustPressed){ playerAttack(); attackJustPressed=false; }
+  if(skillJustPressed){ useSkill(); skillJustPressed=false; }
+
+  const stats = getPlayerStats();
+
+  // movement
+  if(p.state!=='attack' && p.state!=='hurt' && p.state!=='skill'){
+    p.vx = moveX * (stats.spd * 0.8 + 1);
+    if(moveX!==0){
+      p.facing = moveX;
+      p.state='walk';
+    } else if(p.state==='walk'){
+      p.state='idle';
+    }
+  }
+
+  // gravity
+  p.vy += 0.5;
+  if(p.vy>12) p.vy=12;
+
+  // horizontal movement with collision
+  p.x += p.vx;
+  for(const plat of G.platforms){
+    if(p.vx>0){
+      if(p.x+p.w > plat.x && p.x < plat.x+plat.w && p.y+p.h > plat.y && p.y < plat.y+plat.h){
+        p.x = plat.x-p.w;
+        p.vx=0;
+      }
+    } else if(p.vx<0){
+      if(p.x < plat.x+plat.w && p.x+p.w > plat.x && p.y+p.h > plat.y && p.y < plat.y+plat.h){
+        p.x = plat.x+plat.w;
+        p.vx=0;
+      }
+    }
+  }
+
+  // vertical movement
+  p.y += p.vy;
+  p.onGround = false;
+  for(const plat of G.platforms){
+    if(p.vy>0){
+      if(p.y+p.h > plat.y && p.y < plat.y+plat.h && p.x+p.w > plat.x && p.x < plat.x+plat.w){
+        p.y = plat.y-p.h;
+        p.vy=0;
+        p.onGround=true;
+        p.jumpCount=0;
+      }
+    } else if(p.vy<0){
+      if(p.y < plat.y+plat.h && p.y+p.h > plat.y && p.x+p.w > plat.x && p.x < plat.x+plat.w){
+        p.y = plat.y+plat.h;
+        p.vy=0;
+      }
+    }
+  }
+
+  // walking animation
+  if(p.state==='walk') p.animTimer++;
+  else p.animTimer=0;
+  if(p.animTimer>6){ p.animFrame++; p.animTimer=0; }
+
+  // enemy ai
+  updateEnemies(stats);
+
+  // projectiles
+  updateProjectiles();
+
+  // loot collection
+  for(const l of G.lootItems){
+    if(l.collected) continue;
+    const dist = Math.hypot(p.x+p.w/2 - l.x, p.y+p.h/2 - l.y);
+    if(dist<30){
+      l.collected=true;
+      if(l.type==='gold') { G.gold+=l.amount; G.totalGoldEarned+=l.amount; showFloatMsg(`🪙 +${l.amount}金币`); }
+      else if(l.type==='exp') { addExp(l.amount); }
+      else if(l.type==='chest') { openChest(l.x,l.y); }
+      spawnCoinParticle(l.x,l.y);
+    }
+  }
+
+  // end flag detection
+  for(const int of G.interactables){
+    if(int.type==='flag'){
+      if(Math.abs(p.x+p.w/2 - int.x) < 40 && Math.abs(p.y+p.h/2 - int.y) < 40){
+        onLevelComplete();
+        return;
+      }
+    }
+  }
+
+  // camera
+  const targetCam = p.x - W*0.35;
+  G.camera.x += (Math.max(0,Math.min(targetCam, G.levelW-W)) - G.camera.x)*0.1;
+  if(G.camera.x<0) G.camera.x=0;
+  if(G.camera.x>G.levelW-W) G.camera.x=G.levelW-W;
+
+  // particles
+  updateParticles();
+
+  // screen shake decay
+  if(G.screenShake>0) G.screenShake--;
+
+  // update HUD
+  updateUI();
+}
+
+function tryJump(){
+  const p = G.player;
+  if(p.jumpCount < p.maxJumps){
+    p.vy = -9;
+    p.jumpCount++;
+    p.onGround=false;
+  }
+}
+
+function updateEnemies(stats){
+  const p = G.player;
+  for(const e of G.entities){
+    if(e.hp<=0){ e.stateTimer--; continue; }
+    if(e.invincible>0) e.invincible--;
+    if(e.stateTimer>0){ e.stateTimer--; if(e.state==='hurt'&&e.stateTimer<=0)e.state='idle'; }
+
+    const dx = p.x - e.x;
+    const dy = p.y - e.y;
+    const dist = Math.hypot(dx,dy);
+    e.facing = dx>0?1:-1;
+
+    // ai behavior
+    if(e.isBoss){
+      // boss attacks
+      if(dist<200){
+        e.state='attack';
+        const spd = dist<100?e.speed*0.5:e.speed*1.2;
+        e.vx = (dx/dist)*spd;
+        e.vy += dy>50?0.3:-0.2;
+        if(e.attackCooldown<=0 && dist<80){
+          damagePlayer(e.atk+5);
+          e.attackCooldown=60;
+        }
+        // boss projectiles
+        if(e.attackCooldown<=0 && Math.random()<0.02){
+          G.projectiles.push({
+            x:e.x+(e.facing>0?e.w:0), y:e.y+e.h/2-8,
+            w:12,h:12, vx:e.facing*3, vy:Math.sin(G.gameTime*0.05)*2,
+            dmg:15,life:120,owner:'enemy',trail:[]
+          });
+        }
+      } else {
+        e.vx = (dx/dist)*e.speed*0.5;
+      }
+      if(e.attackCooldown>0) e.attackCooldown--;
+    } else if(e.isElite){
+      if(dist<250){
+        const spd = dist<80?0:Math.min(e.speed*1.5,0.5+dist*0.005);
+        e.vx = (dx/dist)*spd;
+        if(e.attackCooldown<=0 && dist<70){
+          damagePlayer(e.atk);
+          e.attackCooldown=45;
+        }
+      } else {
+        e.vx *= 0.9;
+      }
+      if(e.attackCooldown>0) e.attackCooldown--;
+    } else {
+      // normal enemy patrol
+      if(dist<180 && Math.abs(dy)<60){
+        const spd = Math.min(e.speed, 0.3+dist*0.003);
+        e.vx = (dx/dist)*Math.min(spd,1.5);
+        if(e.attackCooldown<=0 && dist<50){
+          damagePlayer(e.atk);
+          e.attackCooldown=40;
+        }
+      } else {
+        // patrol
+        if(e.x<e.patrolStart) e.vx = e.speed*0.5;
+        else if(e.x>e.patrolEnd) e.vx = -e.speed*0.5;
+        else if(Math.random()<0.01) e.vx = (Math.random()<0.5?-1:1)*e.speed*0.5;
+      }
+      if(e.attackCooldown>0) e.attackCooldown--;
+    }
+
+    // apply enemy physics
+    e.x += e.vx;
+    e.vy += 0.3;
+    if(e.vy>8) e.vy=8;
+    e.y += e.vy;
+
+    // collision with platforms
+    for(const plat of G.platforms){
+      if(e.x+e.w > plat.x && e.x < plat.x+plat.w){
+        if(e.y+e.h > plat.y && e.y < plat.y+plat.h && e.vy>0){
+          e.y = plat.y - e.h;
+          e.vy = 0;
+          // also keep on same level as player ground
+        }
+        if(e.y < plat.y+plat.h && e.y+e.h > plat.y && e.vy<0){
+          e.y = plat.y+plat.h;
+          e.vy = 0;
+        }
+      }
+    }
+
+    // keep in bounds
+    if(e.x<0) e.x=0;
+    if(e.x>G.levelW-e.w) e.x=G.levelW-e.w;
+    if(e.y>600) e.hp=0; // fell off
+  }
+
+  // remove dead enemies after timer
+  G.entities = G.entities.filter(e=>!(e.hp<=0 && e.stateTimer<=0));
+}
+
+function updateProjectiles(){
+  for(const p of G.projectiles){
+    p.trail.push({x:p.x,y:p.y});
+    if(p.trail.length>6) p.trail.shift();
+    p.x += p.vx;
+    p.y += p.vy;
+    p.life--;
+
+    // hit enemies
+    if(p.owner==='player'){
+      for(const e of G.entities){
+        if(e.hp<=0||e.invincible>0) continue;
+        if(rectCollide(p,{x:e.x,y:e.y,w:e.w,h:e.h})){
+          damageEnemy(e,p.dmg,p.vx>0?1:-1);
+          spawnHitParticles(p.x,p.y,COLORS.legendary);
+          p.life=0;
+          break;
+        }
+      }
+    }
+
+    // hit player
+    if(p.owner==='enemy'){
+      const pl = G.player;
+      if(pl.invincible<=0 && rectCollide(p,{x:pl.x,y:pl.y,w:pl.w,h:pl.h})){
+        damagePlayer(p.dmg);
+        spawnHitParticles(p.x,p.y,'#ff4444');
+        p.life=0;
+      }
+    }
+
+    // hit platforms
+    for(const plat of G.platforms){
+      if(rectCollide(p,plat)){
+        p.life=0;
+        spawnHitParticles(p.x,p.y,'#888');
+        break;
+      }
+    }
+  }
+  G.projectiles = G.projectiles.filter(p=>p.life>0);
+}
+
+function updateParticles(){
+  for(const p of G.particles){
+    p.x += p.vx; p.y += p.vy;
+    p.vy += 0.1;
+    p.life--;
+    p.vx *= 0.95;
+  }
+  G.particles = G.particles.filter(p=>p.life>0);
+}
+
+// ===================== 绘制 =====================
+function drawGame(){
+  
+  // screen shake
+  ctx.save();
+  if(G.screenShake>0){
+    const sx = (Math.random()-0.5)*G.screenShakeIntensity*2;
+    const sy = (Math.random()-0.5)*G.screenShakeIntensity*2;
+    ctx.translate(sx, sy);
+  }
+
+  ctx.fillStyle = COLORS.bg;
+  ctx.fillRect(0,0,W,H);
+  
+  // DEBUG: red square to confirm drawGame runs
+
+  document.title='OK';
+  ctx.save();
+  ctx.translate(-Math.floor(G.camera.x),0);
+
+  drawBackground();
+  drawPlatforms();
+  drawLoot();
+  drawInteractables();
+  drawEntities();
+  drawProjectiles();
+  drawParticles();
+
+  ctx.restore();
+  ctx.restore();
+  drawOverlay();
+}
+
+function drawBackground(){
+  const ch = G.chapter;
+  const colors = {
+    1:{sky1:'#1a2a4a',sky2:'#2a4a6a',mount:'#3a4a5a',tree:'#2a5a2a'},
+    2:{sky1:'#4a3a2a',sky2:'#6a5a3a',mount:'#5a4a3a',tree:'#4a5a2a'},
+    3:{sky1:'#1a1a2a',sky2:'#2a1a3a',mount:'#3a2a3a',tree:'#2a1a2a'}
+  };
+  const c = colors[ch]||colors[1];
+
+  // gradient sky
+  const grad = ctx.createLinearGradient(0,0,0,400);
+  grad.addColorStop(0,c.sky1);
+  grad.addColorStop(1,c.sky2);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0,0,G.levelW,400);
+
+  // mountains
+  ctx.fillStyle = c.mount;
+  for(let i=0;i<15;i++){
+    const mx = i*250+Math.sin(i*1.3)*50;
+    const mh = 120+Math.sin(i*2.1)*40;
+    ctx.beginPath();
+    ctx.moveTo(mx,400);
+    ctx.lineTo(mx+80,400-mh);
+    ctx.lineTo(mx+160,400);
+    ctx.fill();
+  }
+
+  // trees
+  ctx.fillStyle = c.tree;
+  for(let i=0;i<20;i++){
+    const tx = i*180+Math.sin(i*1.7)*30-G.camera.x*0.1;
+    const ty = 380+Math.sin(i*2.3)*20;
+    ctx.fillRect(tx,ty,8,40);
+    ctx.fillRect(tx-12,ty-10,32,16);
+  }
+
+  // stars (chapter 3)
+  if(ch===3){
+    ctx.fillStyle = '#fff';
+    for(let i=0;i<50;i++){
+      const sx = (i*137+50)%G.levelW - G.camera.x*0.02;
+      const sy = (i*97+30)%200;
+      ctx.fillRect(sx,sy,2,2);
+    }
+  }
+}
+
+function drawPlatforms(){
+  for(const plat of G.platforms){
+    if(plat.x+plat.w < G.camera.x-100 || plat.x > G.camera.x+W+100) continue;
+    if(plat.type==='ground'){
+      ctx.fillStyle = G.chapter===1?'#5a6a3a':G.chapter===2?'#6a5a3a':'#3a2a3a';
+      ctx.fillRect(plat.x,plat.y,plat.w,plat.h);
+      // grass
+      if(G.chapter===1){
+        ctx.fillStyle = '#4a8a3a';
+        ctx.fillRect(plat.x,plat.y,plat.w,4);
+      }
+    } else if(plat.type==='wall'||plat.type==='ceiling'){
+      ctx.fillStyle = '#4a3a3a';
+      ctx.fillRect(plat.x,plat.y,plat.w,plat.h);
+      ctx.strokeStyle = '#5a4a4a';
+      ctx.lineWidth=1;
+      ctx.strokeRect(plat.x,plat.y,plat.w,plat.h);
+    } else if(plat.type==='platform'){
+      ctx.fillStyle = G.chapter===1?'#6a7a4a':G.chapter===2?'#7a6a4a':'#4a3a4a';
+      ctx.fillRect(plat.x,plat.y,plat.w,plat.h);
+      ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+      ctx.strokeRect(plat.x,plat.y,plat.w,plat.h);
+    } else if(plat.type==='float'){
+      ctx.fillStyle = 'rgba(100,100,120,0.6)';
+      ctx.fillRect(plat.x,plat.y,plat.w,plat.h);
+    }
+  }
+}
+
+function drawLoot(){
+  for(const l of G.lootItems){
+    if(l.collected) continue;
+    if(l.x < G.camera.x-50 || l.x > G.camera.x+W+50) continue;
+    const bob = Math.sin(G.gameTime*0.05)*3;
+    if(l.type==='gold'){
+      ctx.fillStyle = '#ffd700';
+      ctx.fillRect(l.x-6,l.y+bob-5,12,10);
+      ctx.fillStyle = '#ffaa00';
+      ctx.fillRect(l.x-4,l.y+bob-3,8,6);
+    } else if(l.type==='exp'){
+      ctx.fillStyle = '#8888ff';
+      ctx.beginPath();
+      ctx.moveTo(l.x,l.y+bob-8);
+      ctx.lineTo(l.x+6,l.y+bob);
+      ctx.lineTo(l.x-6,l.y+bob);
+      ctx.fill();
+    } else if(l.type==='chest'){
+      ctx.fillStyle = '#8a6a3a';
+      ctx.fillRect(l.x-10,l.y+bob-8,20,16);
+      ctx.fillStyle = '#ffd700';
+      ctx.fillRect(l.x-6,l.y+bob-6,12,4);
+    }
+  }
+}
+
+function drawInteractables(){
+  for(const int of G.interactables){
+    if(int.x < G.camera.x-100 || int.x > G.camera.x+W+100) continue;
+    if(int.type==='flag'){
+      const bob = Math.sin(G.gameTime*0.06)*5;
+      ctx.fillStyle = '#ff4444';
+      ctx.fillRect(int.x+8,int.y+bob-24,8,16);
+      ctx.fillRect(int.x+4,int.y+bob-4,16,6);
+      ctx.fillRect(int.x-4,int.y+bob-2,24,4);
+      ctx.fillStyle = '#ffa500';
+      ctx.fillRect(int.x+8,int.y+bob-20,8,4);
+      ctx.fillRect(int.x+4,int.y+bob-16,16,4);
+      ctx.fillStyle = '#fff';
+      ctx.font = '8px monospace';
+      ctx.fillText('GOAL',int.x-4,int.y+bob-28);
+    }
+  }
+}
+
+function drawEntities(){
+  const p = G.player;
+  drawPlayer(p);
+
+  for(const e of G.entities){
+    if(e.x+e.w < G.camera.x-60 || e.x > G.camera.x+W+60) continue;
+    drawEnemy(e);
+  }
+}
+
+function drawProjectiles(){
+  for(const p of G.projectiles){
+    if(p.x<G.camera.x-50||p.x>G.camera.x+W+50) continue;
+
+    // trail
+    for(let i=0;i<p.trail.length;i++){
+      ctx.globalAlpha = 0.3*(i/p.trail.length);
+      ctx.fillStyle = p.owner==='player'?'#ff8800':'#ff4444';
+      ctx.fillRect(p.trail[i].x,p.trail[i].y,p.w*0.7,p.h*0.7);
+    }
+    ctx.globalAlpha=1;
+
+    ctx.fillStyle = p.owner==='player'?'#ffaa00':'#ff4444';
+    ctx.fillRect(p.x,p.y,p.w,p.h);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(p.x+3,p.y+3,p.w-6,p.h-6);
+  }
+}
+
+function drawParticles(){
+  for(const p of G.particles){
+    if(p.text){
+      ctx.fillStyle = p.color;
+      ctx.font = '10px monospace';
+      ctx.fillText(p.text, p.x, p.y);
+    } else if(p.isSlash){
+      ctx.globalAlpha = Math.max(0, p.life/p.maxLife * 0.7);
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, -Math.PI*0.7, Math.PI*0.7);
+      ctx.stroke();
+      ctx.globalAlpha=1;
+    } else {
+      ctx.globalAlpha = Math.max(0, p.life/p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x-p.size/2, p.y-p.size/2, p.size, p.size);
+      ctx.globalAlpha=1;
+    }
+  }
+}
+
+function drawOverlay(){
+  // mini boss hp bar
+  const boss = G.entities.find(e=>e.isBoss&&e.hp>0);
+  if(boss){
+    ctx.fillStyle='rgba(0,0,0,0.7)';
+    ctx.fillRect(W/2-150,25,300,18);
+    ctx.fillStyle='#ff2222';
+    ctx.fillRect(W/2-148,27,296*(boss.hp/boss.maxHp),14);
+    ctx.fillStyle='#fff';
+    ctx.font='10px monospace';
+    ctx.textAlign='center';
+    ctx.fillText(`BOSS ${boss.type==='bossFire'?'炎魔':'暗影领主'}`,W/2,38);
+    ctx.textAlign='left';
+  }
+
+  // progress bar
+  const p = G.player;
+  if(G.levelW>0){
+    const prog = Math.min(1, Math.max(0, (p.x-50)/(G.levelW-200)));
+    ctx.fillStyle='rgba(0,0,0,0.5)';
+    ctx.fillRect(W-160,10,150,8);
+    ctx.fillStyle='#ffd700';
+    ctx.fillRect(W-160,10,150*prog,8);
+    ctx.fillStyle='#aaa';
+    ctx.font='8px monospace';
+    ctx.fillText(`${Math.floor(prog*100)}%`,W-85,21);
+  }
+}
+
+// ===================== 关卡完成 =====================
+function onLevelComplete(){
+  G.screen='complete';
+  const diff = (G.chapter-1)*10+G.level;
+  const goldReward = 20+diff*3;
+  const expReward = 15+diff*2;
+  G.gold += goldReward;
+  addExp(expReward);
+
+  G.levelProgress[`${G.chapter}-${G.level}`]=true;
+
+  hideAllScreens();
+  document.getElementById('levelComplete').classList.remove('hidden');
+
+  document.getElementById('lootDisplay').innerHTML = `
+    <p style="font-size:14px;color:#ffd700;">🪙 金币 +${goldReward}</p>
+    <p style="font-size:14px;color:#8888ff;">⭐ 经验 +${expReward}</p>
+    <p style="color:#888;font-size:12px;margin-top:5px;">
+      击杀 ${G.enemiesKilled} 敌人
+      ${G.bossDefeated?' | 👑 Boss击败!':''}
+      ${G.chestsOpened>0?' | 🎁 宝箱开启':''}
+    </p>
+    <p style="color:#666;font-size:11px;margin-top:8px;border-top:1px solid #444;padding-top:6px;">
+      Lv.${G.player.level}  |  持有金币: ${G.gold}
+    </p>
+  `;
+  updateUI();
+}
+
+function startLevel(chapter, level){
+  
+  
+  try{
+    
+    G.chapter = chapter;
+    G.level = level;
+    G.screen = 'playing';
+    G.paused = false;
+    G.bossDefeated = false;
+    G.enemiesKilled = 0;
+    G.gameTime = 0;
+
+    
+    const lvData = generateLevel(chapter, level);
+    
+    if(!lvData){ showFloatMsg('Error: generateLevel returned null'); G.screen='menu'; return; }
+    G.platforms = lvData.platforms;
+    G.entities = lvData.enemies;
+    G.lootItems = lvData.lootItems;
+    G.interactables = lvData.interactables;
+    G.projectiles = [];
+    G.particles = [];
+    G.levelW = lvData.width;
+
+    const p = initPlayer();
+    if(!p){ showFloatMsg('Error: initPlayer failed'); G.screen='menu'; return; }
+    p.x = lvData.spawnX || 100;
+    p.y = lvData.spawnY || 500;
+    G.player = p;
+
+    G.camera = {x:0};
+
+    hideAllScreens();
+    document.getElementById('gameHUD').classList.remove('hidden');
+    document.getElementById('equipBar').classList.remove('hidden');
+    
+    updateUI();
+  }catch(e){
+    console.error('startLevel error:', e);
+    
+    showFloatMsg('\u274C Error: '+e.message);
+    G.screen='menu';
+    hideAllScreens();
+    document.getElementById('menuScreen').classList.remove('hidden');
+  }
+}
+
+function hideAllScreens(){
+  ['menuScreen','chapterScreen','levelScreen','gameHUD','pauseScreen','shopScreen',
+   'invScreen','skillScreen','statusScreen','equipBar','levelComplete','gameOverScreen'].forEach(id=>{
+    const el = document.getElementById(id);
+    if(el) el.classList.add('hidden');
+  });
+}
+
+// ===================== 商店 =====================
+function generateShop(){
+  const items = [];
+  for(let i=0;i<9;i++){
+    const slot = ['weapon','armor','helmet','accessory'][Math.floor(Math.random()*4)];
+    const q = Math.random()<0.05?4:Math.random()<0.12?3:Math.random()<0.25?2:Math.random()<0.5?1:0;
+    const item = generateItem(slot, q);
+    // chest items can't be bought, but shop items can be any quality (just expensive)
+    item.price = (q+1)*(8+Math.floor(Math.random()*15));
+    items.push(item);
+  }
+  G.shopItems = items;
+}
+
+function renderShop(){
+  const container = document.getElementById('shopItems');
+  container.innerHTML = '';
+  for(const item of G.shopItems){
+    const div = document.createElement('div');
+    div.style.cssText = `
+      background:rgba(30,30,50,0.9); border:2px solid ${item.qualityColor};
+      border-radius:3px; padding:8px; text-align:center; cursor:pointer;
+      transition:all 0.15s;
+    `;
+    div.innerHTML = `
+      <div style="font-size:24px;margin-bottom:4px;">${item.icon}</div>
+      <div style="color:${item.qualityColor};font-size:11px;font-weight:bold;">${item.name}</div>
+      <div style="color:#aaa;font-size:10px;">
+        ATK+${item.atk||0} DEF+${item.def||0} HP+${item.hp||0}
+      </div>
+      <div style="color:#ffd700;font-size:12px;margin-top:4px;">🪙 ${item.price}</div>
+    `;
+    div.onmouseenter = ()=>div.style.background='rgba(50,50,80,0.9)';
+    div.onmouseleave = ()=>div.style.background='rgba(30,30,50,0.9)';
+    div.onclick = ()=>{
+      if(G.gold>=item.price && G.inventory.length<50){
+        G.gold-=item.price;
+        addToInventory({...item, price:undefined});
+        generateShop();
+        renderShop();
+        updateUI();
+        showFloatMsg(`✅ 购买了 ${item.name}`);
+      } else if(G.gold<item.price){
+        showFloatMsg('❌ 金币不足!');
+      } else {
+        showFloatMsg('❌ 仓库已满!');
+      }
+    };
+    container.appendChild(div);
+  }
+}
+
+// ===================== 仓库渲染 =====================
+let invCurrentFilter = undefined;
+function renderInventory(filter){
+  invCurrentFilter = filter;
+  // Character preview + stats + equipment
+  const pd = G.playerData || {level:1,exp:0,maxExp:30,atk:8,def:3,spd:3,maxHp:100};
+  if(!G.player || !G.player.level) G.player = initPlayer();
+  const stats = getPlayerStats();
+  document.getElementById('invCount').textContent = G.inventory.length;
+  const lvEl = document.getElementById('statusPlayerLevel');
+  if(lvEl) lvEl.textContent = 'Lv.'+pd.level;
+  const ep = pd.maxExp>0?pd.exp/pd.maxExp*100:0;
+  const eb = document.getElementById('statusExpBar');
+  if(eb) eb.style.width = Math.max(0,ep)+'%';
+  const et = document.getElementById('statusExpText');
+  if(et) et.textContent = pd.exp+' / '+pd.maxExp;
+  const sg = document.getElementById('invStatsGrid');
+  if(sg){
+    sg.innerHTML = '';
+    const si = [
+      {l:'HP', b:pd.maxHp, t:stats.hp},
+      {l:'ATK', b:pd.atk, t:stats.atk},
+      {l:'DEF', b:pd.def, t:stats.def},
+      {l:'SPD', b:pd.spd, t:stats.spd}
+    ];
+    for(const s of si){
+      const d = document.createElement('div');
+      d.style.cssText = 'display:flex;justify-content:space-between;padding:2px 4px;background:rgba(40,40,60,0.5);border-radius:2px;font-size:11px;';
+      const bonus = s.t - s.b;
+      const bs = bonus>0?'<span style="color:#44cc44;"> +'+bonus+'</span>':bonus<0?'<span style="color:#ff4444;"> '+bonus+'</span>':'';
+      d.innerHTML = '<span style="color:#aaa;">'+s.l+'</span><span style="color:#fff;">'+s.t+bs+'</span>';
+      sg.appendChild(d);
+    }
+  }
+  const eg = document.getElementById('invEquipGrid');
+  if(eg){
+    eg.innerHTML = '';
+    for(const slot of ['weapon','armor','helmet','accessory']){
+      const item = G.equipped[slot];
+      const d = document.createElement('div');
+      d.style.cssText = 'display:flex;align-items:center;gap:4px;padding:3px 5px;background:rgba(40,40,60,0.5);border-radius:2px;font-size:10px;cursor:pointer;';
+      if(item){
+        d.innerHTML = '<span>'+SLOT_ICONS[slot]+'</span><span style="color:'+item.qualityColor+';font-weight:bold;flex:1;">'+item.name+'</span><span style="color:#888;">'+item.qualityName+'</span>';
+        d.title = item.qualityName+' '+item.name;
+        d.ondblclick = function(slot){ return function(){
+          G.inventory.push(G.equipped[slot]);
+          G.equipped[slot] = null;
+          renderInventory(invCurrentFilter);
+        };}(slot);
+      } else {
+        d.innerHTML = '<span>'+SLOT_ICONS[slot]+'</span><span style="color:#666;">'+SLOT_NAMES[slot]+'</span>';
+      }
+      eg.appendChild(d);
+    }
+  }
+  const cv = document.getElementById('charPreview');
+  if(cv && cv.getContext){
+    const cctx = cv.getContext('2d');
+    cctx.fillStyle = 'rgba(20,20,40,0.5)';
+    cctx.fillRect(0,0,80,100);
+    const spr = SPR.player_idle;
+    if(spr && spr.length){
+      const cols = spr[0].length || 6;
+      const rows = spr.length;
+      const cw = 80/cols, ch = 100/rows;
+      let bc = '#66aadd';
+      if(G.equipped.armor) bc = G.equipped.armor.quality>=3?'#cc88ff':'#88bbee';
+      for(let r=0;r<rows;r++)
+        for(let c=0;c<cols;c++)
+          if(c < spr[r].length && spr[r][c]==='x'){ cctx.fillStyle=bc; cctx.fillRect(Math.floor(c*cw),Math.floor(r*ch),Math.ceil(cw),Math.ceil(ch)); }
+      if(G.equipped.weapon){ cctx.fillStyle=G.equipped.weapon.qualityColor; cctx.fillRect(60,24,10,24); }
+      if(G.equipped.helmet){ cctx.fillStyle=G.equipped.helmet.qualityColor; cctx.fillRect(16,4,48,8); }
+    }
+  }
+  
+  // Inventory items
+  const container = document.getElementById('invItems');
+  container.innerHTML = '';
+  let items = G.inventory;
+  if(filter) items = items.filter(function(i){ return i.slot===filter; });
+  if(items.length===0){
+    container.innerHTML = '<p style="color:#888;grid-column:1/-1;text-align:center;padding:20px;">仓库为空</p>';
+  } else {
+    for(const item of items){
+      const div = document.createElement('div');
+      let ss = '';
+      if(item.atk) ss += 'ATK+'+item.atk+' ';
+      if(item.def) ss += 'DEF+'+item.def+' ';
+      if(item.hp) ss += 'HP+'+item.hp+' ';
+      div.style.cssText = 'background:rgba(30,30,50,0.9);border:2px solid '+item.qualityColor+';border-radius:3px;padding:6px;text-align:center;cursor:pointer;';
+      div.innerHTML = '<div style="font-size:20px;">'+item.icon+'</div><div style="color:'+item.qualityColor+';font-size:9px;font-weight:bold;">'+item.name+'</div><div style="color:#aaa;font-size:8px;">'+ss+'</div>';
+      div.onmouseenter = function(){ this.style.background='rgba(50,50,80,0.9)'; };
+      div.onmouseleave = function(){ this.style.background='rgba(30,30,50,0.9)'; };
+      div.onclick = function(item){ return function(){
+        const slot = item.slot;
+        if(G.equipped[slot]) G.inventory.push(G.equipped[slot]);
+        G.equipped[slot] = item;
+        G.inventory = G.inventory.filter(function(i){ return i.id!==item.id; });
+        renderInventory(filter);
+        updateUI();
+        showFloatMsg('✅ '+item.name);
+      };}(item);
+      container.appendChild(div);
+    }
+  }
+}
+
+// ===================== 技能界面 =====================
+function renderSkills(){
+  const container = document.getElementById('skillList');
+  container.innerHTML = '';
+  for(const key of Object.keys(SKILL_DATA)){
+    const sk = SKILL_DATA[key];
+    const learned = G.skills.includes(key);
+    const canLearn = sk.boss===null || G.skills.includes(key) || (sk.boss && G.bossDefeated);
+    const div = document.createElement('div');
+    div.style.cssText = `
+      background:rgba(30,30,50,0.9); border:2px solid ${learned?'#cc44ff':'#444'};
+      border-radius:3px; padding:10px 15px; margin-bottom:6px; cursor:pointer;
+      display:flex; align-items:center; gap:12px; transition:all 0.15s;
+      ${learned?'':'opacity:0.5;'}
+    `;
+    div.innerHTML = `
+      <div style="font-size:28px;">${sk.icon}</div>
+      <div style="flex:1;">
+        <div style="color:${learned?'#fff':'#888'};font-size:14px;font-weight:bold;">
+          ${sk.name} ${learned?'✅':canLearn?'(未学习)':`(需要击败${sk.boss==='bossFire'?'炎魔':'暗影领主'})`}
+        </div>
+        <div style="color:#aaa;font-size:11px;">${sk.desc}</div>
+        <div style="color:#888;font-size:10px;">冷却: ${sk.cooldown/1000}s</div>
+      </div>
+    `;
+    div.onclick = ()=>{
+      if(learned){
+        G.activeSkill = key;
+        showFloatMsg(`⚡ 切换技能: ${sk.name}`);
+        updateUI();
+      } else if(canLearn && !learned){
+        // unlock general skills with exp
+        if(key==='heal' && G.gold>=100){
+          G.gold-=100;
+          learnSkill(key);
+          renderSkills();
+          updateUI();
+          showFloatMsg(`⚡ 学习: ${sk.name}!`);
+        } else if(!sk.boss){
+          showFloatMsg('❌ 需要100金币学习');
+        }
+      }
+    };
+    container.appendChild(div);
+  }
+}
+
+// ===================== 章节/关卡UI =====================
+const CHAPTER_NAMES = ['翠绿森林','荒漠遗迹','暗影城堡'];
+const CHAPTER_DESC = ['宁静的森林开始冒险','穿越炙热的沙漠','挑战最终的黑暗'];
+
+function renderChapters(){
+  const container = document.getElementById('chapterList');
+  container.innerHTML = '';
+  for(let i=0;i<3;i++){
+    const div = document.createElement('div');
+    div.style.cssText = `
+      background:rgba(30,30,50,0.9); border:2px solid ${i===0?'#4a8a3a':i===1?'#8a7a3a':'#5a3a6a'};
+      border-radius:3px; padding:15px; cursor:pointer; transition:all 0.15s;
+    `;
+    div.innerHTML = `
+      <div style="font-size:18px;color:#ffd700;font-weight:bold;">第${i+1}章: ${CHAPTER_NAMES[i]}</div>
+      <div style="color:#aaa;font-size:12px;margin-top:4px;">${CHAPTER_DESC[i]}</div>
+      <div style="color:#888;font-size:11px;margin-top:4px;">10关 | 
+        ${i===0?'推荐等级 1-10':i===1?'推荐等级 10-20':'推荐等级 20-30'}
+      </div>
+    `;
+    div.onmouseenter = ()=>div.style.background='rgba(50,50,80,0.9)';
+    div.onmouseleave = ()=>div.style.background='rgba(30,30,50,0.9)';
+    div.onclick = ()=>openLevels(i);
+    container.appendChild(div);
+  }
+}
+
+function openLevels(chapter){
+  G.screen = 'level';
+  hideAllScreens();
+  document.getElementById('levelScreen').classList.remove('hidden');
+  document.getElementById('levelTitle').textContent = `第${chapter+1}章: ${CHAPTER_NAMES[chapter]}`;
+
+  const grid = document.getElementById('levelGrid');
+  grid.innerHTML = '';
+  for(let i=1;i<=10;i++){
+    const div = document.createElement('div');
+    const key = `${chapter+1}-${i}`;
+    const cleared = !!G.levelProgress[key];
+    const unlocked = i===1||!!G.levelProgress[`${chapter+1}-${i-1}`];
+    div.style.cssText = `
+      background:${cleared?'rgba(50,80,50,0.9)':unlocked?'rgba(40,40,60,0.9)':'rgba(30,30,40,0.7)'};
+      border:2px solid ${cleared?'#4a8a3a':unlocked?'#555':'#333'};
+      border-radius:3px; padding:15px 5px; text-align:center; cursor:${unlocked?'pointer':'default'};
+      transition:all 0.15s; ${unlocked?'':'opacity:0.4;'}
+    `;
+    div.innerHTML = `
+      <div style="font-size:20px;color:${cleared?'#4a8a3a':unlocked?'#888':'#555'};">
+        ${cleared?'⭐':unlocked?'○':i}
+      </div>
+      <div style="color:${cleared?'#aaa':unlocked?'#888':'#555'};font-size:11px;margin-top:4px;">
+        第${i}关
+      </div>
+    `;
+    if(unlocked){
+      div.onmouseenter = ()=>div.style.background='rgba(60,60,90,0.9)';
+      div.onmouseleave = ()=>div.style.background=cleared?'rgba(50,80,50,0.9)':'rgba(40,40,60,0.9)';
+      div.onclick = ()=>startLevel(chapter+1, i);
+    }
+    grid.appendChild(div);
+  }
+}
+
+// ===================== 角色状态界面 =====================
+
+
+
+function renderStatus(){
+  const pd = G.playerData || {level:1,exp:0,maxExp:30,atk:8,def:3,spd:3,maxHp:100};
+  if(!G.player || !G.player.level) G.player = initPlayer();
+  const stats = getPlayerStats();
+  document.getElementById('statusGold').textContent = G.gold;
+  document.getElementById('statusLevel').textContent = 'Lv.'+pd.level;
+  const ep = pd.maxExp>0?pd.exp/pd.maxExp*100:0;
+  document.getElementById('statusExpFill').style.width = Math.max(0,ep)+'%';
+  document.getElementById('statusExpNum').textContent = pd.exp+' / '+pd.maxExp;
+  const sg = document.getElementById('statusStatsGrid');
+  sg.innerHTML = '';
+  const si = [
+    {l:'HP', b:pd.maxHp, t:stats.hp},
+    {l:'ATK', b:pd.atk, t:stats.atk},
+    {l:'DEF', b:pd.def, t:stats.def},
+    {l:'SPD', b:pd.spd, t:stats.spd}
+  ];
+  for(const s of si){
+    const d = document.createElement('div');
+    d.style.cssText = 'display:flex;justify-content:space-between;padding:3px 6px;background:rgba(40,40,60,0.5);border-radius:2px;font-size:12px;';
+    const bonus = s.t - s.b;
+    const bs = bonus>0?'<span style="color:#44cc44;"> (+'+bonus+')</span>':bonus<0?'<span style="color:#ff4444;"> ('+bonus+')</span>':'';
+    d.innerHTML = '<span style="color:#aaa;">'+s.l+'</span><span style="color:#fff;">'+s.t+bs+'</span>';
+    sg.appendChild(d);
+  }
+  const eg = document.getElementById('statusEquipGrid');
+  eg.innerHTML = '';
+  for(const slot of ['weapon','armor','helmet','accessory']){
+    const item = G.equipped[slot];
+    const d = document.createElement('div');
+    d.style.cssText = 'display:flex;align-items:center;gap:6px;padding:4px 6px;background:rgba(40,40,60,0.5);border-radius:2px;font-size:11px;';
+    if(item){
+      d.innerHTML = '<span>'+SLOT_ICONS[slot]+'</span><span style="color:'+item.qualityColor+';font-weight:bold;">'+item.name+'</span>';
+    } else {
+      d.innerHTML = '<span>'+SLOT_ICONS[slot]+'</span><span style="color:#666;">'+SLOT_NAMES[slot]+' (空)</span>';
+    }
+    eg.appendChild(d);
+  }
+}
+
+const keys = {};
+let jumpJustPressed = false;
+let attackJustPressed = false;
+let skillJustPressed = false;
+document.addEventListener('keydown', e=>{
+  keys[e.code] = true;
+  if(e.code==='Space'||e.code==='KeyW'||e.code==='ArrowUp') jumpJustPressed=true;
+  if(e.code==='KeyJ') attackJustPressed=true;
+  if(e.code==='KeyK') skillJustPressed=true;
+  if(e.code==='KeyP' && G.screen==='playing'){
+    G.paused = !G.paused;
+    document.getElementById('pauseScreen').classList.toggle('hidden', !G.paused);
+  }
+  if(e.code==='KeyE' && G.screen==='playing'){
+    // interact
+    const p = G.player;
+    for(const l of G.lootItems){
+      if(l.collected) continue;
+      if(Math.hypot(p.x+p.w/2-l.x, p.y+p.h/2-l.y)<40){
+        l.collected=true;
+        if(l.type==='gold'){G.gold+=l.amount;showFloatMsg(`🪙 +${l.amount}金币`);}
+        else if(l.type==='exp'){addExp(l.amount);}
+        else if(l.type==='chest'){openChest(l.x,l.y);}
+      }
+    }
+  }
+});
+document.addEventListener('keyup', e=>{keys[e.code]=false;});
+
+// ===================== 游戏循环 =====================
+function gameLoop(){
+  try{
+    if(G.screen==='playing' && !G.paused) updateGame();
+    if(G.screen==='playing' || G.screen==='paused') drawGame();
+    if(floatMsgTimer<=0) document.getElementById('floatMsg').style.opacity='0';
+  }catch(e){
+    console.error('Game error:', e);
+    showFloatMsg('Err: '+e.message);
+  }
+  requestAnimationFrame(gameLoop);
+}
+
+// ===================== UI事件绑定 =====================
+function initUI(){
+  document.getElementById('btnStart').onclick = ()=>{
+    G.screen = 'chapter';
+    hideAllScreens();
+    document.getElementById('chapterScreen').classList.remove('hidden');
+    renderChapters();
+  };
+
+  document.getElementById('btnBackChapters').onclick = ()=>{
+    G.screen = 'menu';
+    hideAllScreens();
+    document.getElementById('menuScreen').classList.remove('hidden');
+  };
+
+  document.getElementById('btnBackLevels').onclick = ()=>{
+    G.screen = 'chapter';
+    hideAllScreens();
+    document.getElementById('chapterScreen').classList.remove('hidden');
+  };
+
+  document.getElementById('btnShop').onclick = ()=>{
+    G.screen = 'shop';
+    hideAllScreens();
+    document.getElementById('shopScreen').classList.remove('hidden');
+    if(G.shopItems.length===0) generateShop();
+    renderShop();
+    updateUI();
+  };
+
+  document.getElementById('btnShopClose').onclick = ()=>{
+    G.screen = 'menu';
+    hideAllScreens();
+    document.getElementById('menuScreen').classList.remove('hidden');
+  };
+
+  document.getElementById('btnShopRefresh').onclick = ()=>{
+    if(G.gold>=100){
+      G.gold-=100;
+      generateShop();
+      renderShop();
+      updateUI();
+      showFloatMsg('🔄 已刷新商品');
+    } else {
+      showFloatMsg('❌ 金币不足!');
+    }
+  };
+
+  document.getElementById('btnInventory').onclick = ()=>{
+    G.screen = 'inv';
+    hideAllScreens();
+    document.getElementById('invScreen').classList.remove('hidden');
+    renderInventory();
+    updateUI();
+  };
+
+  document.getElementById('btnInvClose').onclick = ()=>{
+    G.screen = 'menu';
+    hideAllScreens();
+    document.getElementById('menuScreen').classList.remove('hidden');
+  };
+
+  document.getElementById('btnStatus').onclick = ()=>{
+    G.screen = 'status';
+    hideAllScreens();
+    document.getElementById('statusScreen').classList.remove('hidden');
+    renderStatus();
+  };
+
+  document.getElementById('btnStatusClose').onclick = ()=>{
+    G.screen = 'menu';
+    hideAllScreens();
+    document.getElementById('menuScreen').classList.remove('hidden');
+  };
+
+  document.getElementById('btnSkills').onclick = ()=>{
+    G.screen = 'skills';
+    hideAllScreens();
+    document.getElementById('skillScreen','statusScreen').classList.remove('hidden');
+    renderSkills();
+    updateUI();
+  };
+
+  document.getElementById('btnSkillClose').onclick = ()=>{
+    G.screen = 'menu';
+    hideAllScreens();
+    document.getElementById('menuScreen').classList.remove('hidden');
+  };
+
+  document.getElementById('btnResume').onclick = ()=>{
+    G.paused = false;
+    document.getElementById('pauseScreen').classList.add('hidden');
+  };
+
+  document.getElementById('btnQuitLevel').onclick = ()=>{
+    G.screen = 'menu';
+    G.paused = false;
+    hideAllScreens();
+    document.getElementById('menuScreen').classList.remove('hidden');
+  };
+
+  document.getElementById('btnPause').onclick = ()=>{
+    if(G.screen==='playing'){
+      G.paused = !G.paused;
+      document.getElementById('pauseScreen').classList.toggle('hidden', !G.paused);
+    }
+  };
+
+  document.getElementById('btnNextLevel').onclick = ()=>{
+    if(G.level<10){
+      startLevel(G.chapter, G.level+1);
+    } else if(G.chapter<3){
+      startLevel(G.chapter+1, 1);
+    } else {
+      G.screen='menu';
+      hideAllScreens();
+      document.getElementById('menuScreen').classList.remove('hidden');
+      showFloatMsg('🎊 恭喜通关所有章节!');
+    }
+  };
+
+  document.getElementById('btnLootBackLevels').onclick = ()=>{
+    G.screen='level';
+    hideAllScreens();
+    document.getElementById('levelScreen').classList.remove('hidden');
+    openLevels(G.chapter-1);
+  };
+
+  document.getElementById('btnLootInventory').onclick = ()=>{
+    G.screen='inv';
+    hideAllScreens();
+    document.getElementById('invScreen').classList.remove('hidden');
+    renderInventory();
+  };
+
+  document.getElementById('btnLootBack').onclick = ()=>{
+    G.screen='menu';
+    hideAllScreens();
+    document.getElementById('menuScreen').classList.remove('hidden');
+  };
+
+  document.getElementById('btnRetry').onclick = ()=>{
+    startLevel(G.chapter, G.level);
+  };
+
+  document.getElementById('btnGameOverLevels').onclick = ()=>{
+    G.screen='level';
+    hideAllScreens();
+    document.getElementById('levelScreen').classList.remove('hidden');
+    openLevels(G.chapter-1);
+  };
+
+  document.getElementById('btnGameOverBack').onclick = ()=>{
+    G.screen='menu';
+    hideAllScreens();
+    document.getElementById('menuScreen').classList.remove('hidden');
+  };
+
+  // equip slots - unequip on right click / long press simulation
+  document.querySelectorAll('.equip-slot').forEach(el=>{
+    el.addEventListener('dblclick', ()=>{
+      const slot = el.dataset.slot;
+      if(slot==='skill') return;
+      if(G.equipped[slot]){
+        addToInventory(G.equipped[slot]);
+        G.equipped[slot]=null;
+        updateUI();
+        showFloatMsg(`↩️ 已卸下装备`);
+      }
+    });
+  });
+
+  // inventory filter tabs (added dynamically)
+  const filterBar = document.getElementById('invFilterBar');
+  filterBar.innerHTML = '';
+  const filters = [
+    {id:'all', label:'全部'},
+    {id:'weapon', label:'🗡️武器'},
+    {id:'armor', label:'🛡️护甲'},
+    {id:'helmet', label:'⛑️头盔'},
+    {id:'accessory', label:'💍饰品'}
+  ];
+  for(const f of filters){
+    const btn = document.createElement('button');
+    btn.className = 'btn';
+    btn.dataset.filter = f.id;
+    btn.textContent = f.label;
+    btn.style.cssText = 'font-size:10px;padding:2px 6px;'+(f.id==='all'?'background:#4a4a7c;border-color:#888;':'');
+    btn.onclick = ()=>{
+      renderInventory(f.id==='all'?undefined:f.id);
+    };
+  }
+}
+
+// ===================== 启动 =====================
+initUI();
+// start with heal unlocked
+learnSkill('heal');
+// give starter equipment
+const starterWeapon = generateItem('weapon', 0);
+const starterArmor = generateItem('armor', 0);
+addToInventory(starterWeapon);
+addToInventory(starterArmor);
+// initialize player so stats show on menu
+G.player = initPlayer();
+// test generateLevel at startup to catch errors early
+try{
+  const testLv = generateLevel(1,1);
+  if(!testLv) console.warn('generateLevel(1,1) returned null');
+  else console.log('generateLevel OK: '+testLv.platforms.length+' platforms, '+testLv.enemies.length+' enemies');
+}catch(e){
+  console.error('generateLevel startup test failed:', e);
+  showFloatMsg('\u274C Startup error: '+e.message);
+}
+showFloatMsg('🎮 欢迎来到像素冒险!');
+updateUI();
+gameLoop();
+
+console.log('🎮 像素冒险已启动!');
+console.log('操作: [方向键/AD]移动 [W/空格]跳跃 [J]攻击 [K]技能 [P]暂停 [E]交互');
+</script>
+</body>
+</html>
